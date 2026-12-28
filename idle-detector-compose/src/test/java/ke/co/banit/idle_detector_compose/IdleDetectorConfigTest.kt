@@ -27,6 +27,7 @@ import kotlin.time.Duration.Companion.seconds
  *
  * Verifies configuration builder pattern, validation logic, and default values.
  */
+@Suppress("DEPRECATION") // persistenceDebounce still has to be accepted
 class IdleDetectorConfigTest {
 
     @Test

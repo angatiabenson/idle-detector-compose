@@ -126,12 +126,14 @@ class IdleDetectorProviderTest {
 
     @Test
     fun `reports a timeout that passed while Android had destroyed the activity`() {
-        val before = launch { MinuteProvider() }
+        // The same lambda both times, because Compose ties saved state to the place in the code.
+        val content = @Composable { MinuteProvider() }
+        val before = launch(content = content)
         val savedState = Bundle()
         before.pause().stop().saveInstanceState(savedState).destroy()
         advance(5.minutes)
 
-        launch(savedState) { MinuteProvider() }
+        launch(savedState, content)
 
         assertEquals(listOf<IdleOrigin>(IdleOrigin.Background), origins)
     }
