@@ -119,6 +119,14 @@ jobs:
       - name: Build library
         run: ./gradlew :idle-detector-compose:assembleRelease --stacktrace
 
+      # Builds the POM, module metadata, sources and javadoc without publishing anything, because
+      # a release on Maven Central can't be corrected.
+      - name: Check the published files
+        run: |
+          ./gradlew :idle-detector-compose:generatePomFileForMavenPublication \
+            :idle-detector-compose:generateMetadataFileForMavenPublication --stacktrace
+          cat idle-detector-compose/build/publications/maven/pom-default.xml
+
       - name: Build sample app (debug, and release through R8)
         run: ./gradlew :app:assembleDebug :app:assembleRelease --stacktrace
 
