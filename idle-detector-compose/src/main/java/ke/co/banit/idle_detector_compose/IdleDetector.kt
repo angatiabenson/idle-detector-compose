@@ -204,17 +204,19 @@ internal class IdleDetector(
         if (at < lastInteraction) return
         lastInteraction = at
         if (pausedAt != null) pausedAt = at
-        isWarned = false
 
+        val wasWarned = isWarned
         val wasIdle = idleState.value
+        isWarned = false
         if (wasIdle) {
             logDebug { "Active again" }
             idleState.value = false
         }
         publishTimer()
-        // The pending wake-up is early now, which is harmless: it looks again and goes back to
-        // sleep. Only an idle detector has none, and only a ticking one has to stay in step.
-        if (wasIdle || isTicking) scheduleNext()
+        // Otherwise the pending wake-up is early now, which is harmless: it looks again and goes
+        // back to sleep. That keeps scrolling cheap. After a warning it can be too late instead,
+        // because it was meant for the idle deadline and the next warning may come before that.
+        if (wasIdle || wasWarned || isTicking) scheduleNext()
     }
 
     private fun resume() {

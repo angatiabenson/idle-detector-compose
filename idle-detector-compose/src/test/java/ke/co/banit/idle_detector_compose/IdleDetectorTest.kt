@@ -185,6 +185,17 @@ class IdleDetectorTest {
     }
 
     @Test
+    fun `the next warning is on time when the warning period is longer than half the timeout`() {
+        val session = minuteSession(warning = 50.seconds)
+
+        advance(12.seconds)
+        session.detector.registerInteraction()
+        advance(10.seconds)
+
+        assertEquals(listOf(50.seconds, 50.seconds), session.warnings)
+    }
+
+    @Test
     fun `returning after the timeout skips the warning`() {
         val session = minuteSession(warning = 20.seconds)
 
