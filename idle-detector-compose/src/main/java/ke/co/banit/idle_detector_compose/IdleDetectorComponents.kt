@@ -17,9 +17,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -54,6 +59,17 @@ import androidx.compose.ui.unit.dp
  * options to extend the session or logout. The idle timer is automatically reset
  * when the user chooses to extend the session.
  *
+ * To show it before the session ends instead, pass the warning period as [visible]:
+ * ```kotlin
+ * val timer by LocalIdleTimerState.current
+ * IdleWarningDialog(
+ *     onExtendSession = { },
+ *     onLogout = { },
+ *     message = "Your session ends in ${timer.formattedRemainingTime}.",
+ *     visible = timer.isInWarningPeriod,
+ * )
+ * ```
+ *
  * ## Usage
  * ```kotlin
  * IdleDetectorProvider(...) {
@@ -76,6 +92,7 @@ import androidx.compose.ui.unit.dp
  * @param message Dialog message text
  * @param confirmText Text for the extend session button
  * @param dismissText Text for the logout button
+ * @param visible Whether to show it. By default it is shown while the user is idle
  */
 @Composable
 fun IdleWarningDialog(
@@ -86,11 +103,11 @@ fun IdleWarningDialog(
     message: String = "You've been inactive. Your session will expire soon.",
     confirmText: String = "Stay Logged In",
     dismissText: String = "Logout",
+    visible: Boolean = LocalIdleDetectorState.current.value,
 ) {
-    val isIdle by LocalIdleDetectorState.current
     val resetIdle = LocalIdleReset.current
 
-    if (isIdle) {
+    if (visible) {
         AlertDialog(
             onDismissRequest = { /* Prevent dismissal by clicking outside */ },
             title = {
@@ -242,6 +259,7 @@ fun IdleStateLabel(
  * @param modifier Modifier for the banner
  * @param message Message to display in the banner
  * @param actionText Text for the dismiss button
+ * @param visible Whether to show it. By default it is shown while the user is idle
  */
 @Composable
 fun IdleBanner(
@@ -249,13 +267,15 @@ fun IdleBanner(
     modifier: Modifier = Modifier,
     message: String = "You've been inactive for a while",
     actionText: String = "I'm here",
+    visible: Boolean = LocalIdleDetectorState.current.value,
 ) {
-    val isIdle by LocalIdleDetectorState.current
     val resetIdle = LocalIdleReset.current
 
-    if (isIdle) {
+    VisibleUntilReleased(visible) { pressTracker ->
         Surface(
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier
+                .fillMaxWidth()
+                .then(pressTracker),
             color = MaterialTheme.colorScheme.errorContainer,
             tonalElevation = 2.dp
         ) {
@@ -305,6 +325,7 @@ fun IdleBanner(
  * @param modifier Modifier for the warning
  * @param message Warning message to display
  * @param actionText Text for the action button
+ * @param visible Whether to show it. By default it is shown while the user is idle
  * @param onAction Optional callback when action is performed
  */
 @Composable
@@ -312,15 +333,16 @@ fun IdleWarningInline(
     modifier: Modifier = Modifier,
     message: String = "Inactive - session may expire",
     actionText: String = "Keep Active",
+    visible: Boolean = LocalIdleDetectorState.current.value,
     onAction: (() -> Unit)? = null,
 ) {
-    val isIdle by LocalIdleDetectorState.current
     val resetIdle = LocalIdleReset.current
 
-    if (isIdle) {
+    VisibleUntilReleased(visible) { pressTracker ->
         Column(
             modifier = modifier
                 .fillMaxWidth()
+                .then(pressTracker)
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -342,5 +364,30 @@ fun IdleWarningInline(
                 Text(actionText)
             }
         }
+    }
+}
+
+/**
+ * Shows [content] while [visible], and until the finger lifts if it is being pressed.
+ *
+ * Touching anything inside the provider ends the idle state at once. Without the delay, a banner
+ * shown for that state would be gone before the tap on its button is complete, and the button's
+ * callback would never run.
+ */
+@Composable
+private fun VisibleUntilReleased(visible: Boolean, content: @Composable (pressTracker: Modifier) -> Unit) {
+    var isPressed by remember { mutableStateOf(false) }
+
+    if (visible || isPressed) {
+        content(
+            Modifier.pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        isPressed = event.changes.any { it.pressed }
+                    }
+                }
+            }
+        )
     }
 }
