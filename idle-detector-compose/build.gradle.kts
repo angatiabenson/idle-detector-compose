@@ -46,7 +46,7 @@ kotlin {
 }
 
 mavenPublishing {
-    coordinates("io.github.angatiabenson", "idle-detector-compose", "0.2.0")
+    coordinates("io.github.angatiabenson", "idle-detector-compose", "0.3.0")
 
     pom {
         name.set("Idle Detector Compose")

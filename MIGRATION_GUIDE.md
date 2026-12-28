@@ -6,7 +6,8 @@ This guide helps you migrate to the latest version of Idle Detector Compose with
 
 ## Version 0.2.0 → 0.3.0
 
-Your code compiles without changes. The library now does what its documentation said in several
+Your code compiles without changes, unless you pass `onAction` to `IdleWarningInline` by position as
+the fourth argument. Name it or use a trailing lambda. The library now does what its documentation said in several
 cases where it didn't before, so check these points in your app.
 
 ### Requirements

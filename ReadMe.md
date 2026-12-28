@@ -41,7 +41,7 @@ Add to your `build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation("io.github.angatiabenson:idle-detector-compose:0.2.0")
+    implementation("io.github.angatiabenson:idle-detector-compose:0.3.0")
 }
 ```
 
