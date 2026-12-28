@@ -37,7 +37,7 @@
 - `checkInterval` now only sets how often `LocalIdleTimerState` is updated.
 - The library sleeps until the next deadline instead of polling, and no longer writes to disk.
 - Built with Gradle 9.9, Android Gradle plugin 9.5, Kotlin 2.5 and Compose 1.13.
-- **`minSdk` is 23** (was 21) and apps need `compileSdk` 37.1.
+- **`minSdk` is 24** (was 21), which Material 3 1.5 needs, and apps need `compileSdk` 37.1.
 
 ### Deprecated
 

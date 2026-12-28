@@ -11,7 +11,7 @@ cases where it didn't before, so check these points in your app.
 
 ### Requirements
 
-- `minSdk` 23 or higher and `compileSdk` 37.1, which Compose 1.13 needs.
+- `minSdk` 24 or higher, which Material 3 1.5 needs, and `compileSdk` 37.1, which Compose 1.13 needs.
 - Kotlin 2.2 or higher.
 
 ### Behaviour to check

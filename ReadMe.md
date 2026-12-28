@@ -2,7 +2,7 @@
 
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.angatiabenson/idle-detector-compose)](https://search.maven.org/artifact/io.github.angatiabenson/idle-detector-compose)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-[![Android API](https://img.shields.io/badge/API-23%2B-brightgreen.svg)](https://android-arsenal.com/api?level=23)
+[![Android API](https://img.shields.io/badge/API-24%2B-brightgreen.svg)](https://android-arsenal.com/api?level=24)
 [![Test](https://github.com/angatiabenson/idle-detector-compose/actions/workflows/test.yml/badge.svg)](https://github.com/angatiabenson/idle-detector-compose/actions/workflows/test.yml)
 
 A Jetpack Compose library that detects user inactivity across your entire app with zero boilerplate.
@@ -499,7 +499,7 @@ Read `LocalIdleTimerState` in a small composable, so that only the countdown rec
 
 | Version | Kotlin | Min SDK | Compose BOM | Status      |
 | ------- | ------ | ------- | ----------- | ----------- |
-| 0.3.0   | 2.2+   | 23      | 2026.12.00  | Latest      |
+| 0.3.0   | 2.2+   | 24      | 2026.12.00  | Latest      |
 | 0.2.0   | 1.9.0+ | 21      | 2025.11.01  | Maintenance |
 | 0.1.0   | 1.9.0+ | 21      | 2025.11.01  | Legacy      |
 | 0.0.5   | 1.9.0+ | 21      | 2025.11.01  | Legacy      |
