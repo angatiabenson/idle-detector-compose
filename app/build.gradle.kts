@@ -11,7 +11,8 @@ android {
 
     defaultConfig {
         applicationId = "ke.co.banit.idle_detector_app"
-        minSdk = 24
+        // The same as the library, so that a dependency needing a newer version fails the build.
+        minSdk = 23
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
