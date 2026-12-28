@@ -35,7 +35,7 @@ import kotlin.time.Duration.Companion.ZERO
  * Text("Session expires in: ${timerState.remainingTime.inWholeSeconds}s")
  *
  * // Show progress bar
- * LinearProgressIndicator(progress = timerState.progress)
+ * LinearProgressIndicator(progress = { timerState.progress })
  *
  * // Check warning state
  * if (timerState.isInWarningPeriod) {
@@ -70,7 +70,7 @@ data class IdleTimerState(
      * ## Example
      * ```kotlin
      * LinearProgressIndicator(
-     *     progress = timerState.progress,
+     *     progress = { timerState.progress },
      *     color = if (timerState.isInWarningPeriod) Color.Red else Color.Green
      * )
      * ```
@@ -172,7 +172,7 @@ data class IdleTimerState(
      * ```kotlin
      * timerState.warningProgress?.let { progress ->
      *     CircularProgressIndicator(
-     *         progress = progress,
+     *         progress = { progress },
      *         color = Color.Red
      *     )
      * }
