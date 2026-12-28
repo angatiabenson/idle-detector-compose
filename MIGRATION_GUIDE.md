@@ -4,6 +4,59 @@ This guide helps you migrate to the latest version of Idle Detector Compose with
 
 ---
 
+## Version 0.2.0 → 0.3.0
+
+Your code compiles without changes, unless you pass `onAction` to `IdleWarningInline` by position as
+the fourth argument. Name it or use a trailing lambda. The library now does what its documentation said in several
+cases where it didn't before, so check these points in your app.
+
+### Requirements
+
+- `minSdk` 24 or higher, which Material 3 1.5 needs, and `compileSdk` 37.1, which Compose 1.13 needs.
+- Kotlin 2.2 or higher.
+
+### Behaviour to check
+
+| Before | Now |
+| --- | --- |
+| Rotation restarted the countdown and cleared the idle state | Both carry on. `onIdle` isn't called again |
+| After Android killed the app in the background, the session started again | `onIdle` runs on return if the timeout has passed |
+| A timeout in the background was sometimes reported as `Foreground` | It is always reported as `Background` |
+| `onIdle` and `onWarning` were the lambdas from the first composition | The latest ones are called |
+| `disableBackgroundDetection()` did nothing | The countdown stops while the app is away |
+| Typing on an on-screen keyboard didn't count | It counts |
+| `enableLogging = false` switched logging off for the whole app | It leaves logging as it is |
+
+After Android has killed the app, `onIdle` can run right after launch, before your own data has
+loaded. Make sure the callback can cope with that.
+
+### Dialogs, menus and bottom sheets
+
+Touches in these still don't count by themselves. Add the new modifier where they should:
+
+```kotlin
+ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    modifier = Modifier.resetIdleOnInteraction()
+) { ... }
+```
+
+### Check interval
+
+`checkInterval` no longer affects when the callbacks run. If you made it shorter to get them on
+time, you can remove it.
+
+### WorkManager and other dependencies
+
+The library no longer brings in WorkManager, AppCompat, Material Components or Core KTX. If your app
+uses one of them without declaring it, add it to your own dependencies.
+
+### Deprecated
+
+Remove calls to `persistenceDebounce()`. Nothing is written to disk any more.
+
+---
+
 ## Version 0.0.5 → 0.1.0
 
 ### Summary of Changes
@@ -63,7 +116,7 @@ IdleDetectorProvider(
 ```kotlin
 IdleDetectorProvider(
     idleTimeout = 5.minutes,
-    checkInterval = 1.second,
+    checkInterval = 1.seconds,
     onIdleWithOrigin = { ... }
 ) {
     YourApp()
@@ -75,7 +128,7 @@ IdleDetectorProvider(
 ```kotlin
 val config = IdleDetectorConfig.Builder()
     .timeout(5.minutes)
-    .checkInterval(1.second)
+    .checkInterval(1.seconds)
     .enableLogging()
     .disableBackgroundDetection() // Optional
     .interactionDebounce(150.milliseconds) // Optional
@@ -359,7 +412,7 @@ IdleDetectorProvider(
 // After (with new features)
 val config = IdleDetectorConfig.Builder()
     .timeout(2.minutes)
-    .checkInterval(1.second)
+    .checkInterval(1.seconds)
     .enableLogging() // Only in debug builds
     .build()
 
@@ -434,7 +487,15 @@ IdleDetectorProvider(
 
 ## Version History
 
-### 0.1.0 (Current)
+### 0.3.0 (Current)
+
+- Rebuilt detection, see [CHANGELOG.md](CHANGELOG.md)
+
+### 0.2.0
+
+- Warning period and countdown state
+
+### 0.1.0
 
 - Added type-safe `IdleOrigin` API
 - Added configuration builder pattern
@@ -444,7 +505,7 @@ IdleDetectorProvider(
 - Enhanced documentation
 - 100% backward compatible
 
-### 0.0.5 (Previous)
+### 0.0.5
 
 - Initial release with basic idle detection
 - Boolean-based origin flag

@@ -1,19 +1,27 @@
 package ke.co.banit.idle_detector_compose
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -66,7 +74,7 @@ val LocalIdleDetectorState = compositionLocalOf<State<Boolean>> { mutableStateOf
  * Text("Session expires in: ${timerState.formattedRemainingTime}")
  *
  * // Show progress bar
- * LinearProgressIndicator(progress = timerState.progress)
+ * LinearProgressIndicator(progress = { timerState.progress })
  *
  * // Check warning state
  * if (timerState.isInWarningPeriod) {
@@ -85,7 +93,8 @@ val LocalIdleTimerState = compositionLocalOf<State<IdleTimerState>> {
  * Composition local providing a function to manually reset the idle timer.
  *
  * Invoking this function marks the current time as the last interaction,
- * effectively resetting the idle timeout countdown.
+ * effectively resetting the idle timeout countdown. It can be called from any thread, for example
+ * to keep the session alive while a video plays.
  *
  * ## Usage
  * ```kotlin
@@ -112,17 +121,30 @@ val LocalIdleReset = compositionLocalOf<() -> Unit> {
 }
 
 /**
- * A Composable function that provides an idle detection mechanism for the application.
+ * Detects when the user has been inactive for [idleTimeout] anywhere inside [content].
  *
- * This function sets up an idle detector that monitors user interactions and determines if the application
- * has been idle for a specified duration. It provides a callback to notify when the application goes idle,
- * along with an origin flag indicating whether the idle state was triggered from the background.
+ * ## What counts as activity
+ * Touch, mouse and hardware key input on [content], and text typed with an on-screen keyboard in any
+ * Compose text field. Touches inside dialogs, popups and bottom sheets go to a window of their own;
+ * add [resetIdleOnInteraction] to their content to count them. Call [LocalIdleReset] for activity
+ * that the library can't see.
+ *
+ * All providers in the app share activity: input in one of them counts for the others.
+ *
+ * ## Lifecycle
+ * The countdown carries on across rotation and other configuration changes, and across the system
+ * killing the app in the background. If the timeout passes while the app is in the background, the
+ * callback runs on return.
+ *
+ * Parameters can change at any time. The running countdown is measured against the new values.
  *
  * @param idleTimeout The duration after which the application is considered idle.
  * @param warningTimeout Optional duration before idle timeout to trigger warning callback.
- * @param checkInterval The interval at which to check for user interactions (default is 1 second).
+ * @param checkInterval How often [LocalIdleTimerState] is updated while something reads it. It
+ * doesn't affect the callbacks, which run on time.
  * @param onWarning Optional callback invoked when warning period begins, with remaining time until idle.
- * @param onIdleWithOrigin Callback invoked when the application goes idle, with a boolean indicating if it was from background.
+ * @param onIdleWithOrigin Callback invoked once when the application goes idle, with true if the
+ * timeout passed while it was in the background.
  * @param content The content to be displayed within the idle detector context.
  */
 @Composable
@@ -133,75 +155,93 @@ fun IdleDetectorProvider(
     onWarning: ((Duration) -> Unit)? = null,
     onIdleWithOrigin: (Boolean) -> Unit,
     content: @Composable () -> Unit,
+) = IdleDetectorHost(
+    settings = IdleSettings(idleTimeout, warningTimeout, checkInterval),
+    onWarning = onWarning,
+    onIdle = { origin -> onIdleWithOrigin(origin.isBackground) },
+    content = content,
+)
+
+@Composable
+private fun IdleDetectorHost(
+    settings: IdleSettings,
+    onWarning: ((Duration) -> Unit)?,
+    onIdle: (IdleOrigin) -> Unit,
+    content: @Composable () -> Unit,
 ) {
-    val context = LocalContext.current.applicationContext
-    val lifecycleOwner = LocalLifecycleOwner.current
+    val currentOnWarning by rememberUpdatedState(onWarning)
+    val currentOnIdle by rememberUpdatedState(onIdle)
+    val activity = LocalContext.current.findActivity()
 
-    val idleDetector = remember {
-        IdleDetector(
-            context = context,
-            lifecycleOwner = lifecycleOwner,
-            idleTimeout = idleTimeout,
-            warningTimeout = warningTimeout,
-            checkInterval = checkInterval,
-            onIdleWithOrigin = onIdleWithOrigin,
-            onWarning = onWarning,
+    fun createDetector(saved: LongArray?) = IdleDetector(
+        settings = settings,
+        onIdle = { origin -> currentOnIdle(origin) },
+        onWarning = { remaining -> currentOnWarning?.invoke(remaining) },
+        saved = saved,
+    )
+
+    val detector = rememberSaveable(
+        saver = Saver<IdleDetector, LongArray>(
+            // State is also saved when navigation takes this provider off screen. The user is
+            // active then, so coming back has to start a new countdown instead of an expired one.
+            save = { if (activity.isResumed()) null else it.save() },
+            restore = { createDetector(it) },
         )
+    ) { createDetector(saved = null) }
+
+    SideEffect { detector.update(settings) }
+
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(detector, lifecycle) {
+        detector.attach(lifecycle)
+        onDispose { detector.detach() }
     }
 
-    DisposableEffect(Unit) {
-        onDispose { idleDetector.cleanUp() }
-    }
+    val resetIdle = remember(detector) { { detector.registerInteraction() } }
+    val textInputInterceptor = remember(detector) { IdleTextInputInterceptor(detector::onUserInput) }
 
     CompositionLocalProvider(
-        LocalIdleDetectorState provides idleDetector.isIdle,
-        LocalIdleTimerState provides idleDetector.timerState,
-        LocalIdleReset provides idleDetector::registerInteraction
+        LocalIdleDetector provides detector,
+        LocalIdleDetectorState provides detector.isIdle,
+        LocalIdleTimerState provides detector.timerState,
+        LocalIdleReset provides resetIdle,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .onPreviewKeyEvent {
-                    idleDetector.registerInteraction()
-                    false
-                }
-                .pointerInput(Unit) {
-                    var lastInteractionTime = 0L
-                    val debounceMs = 100L // Debounce window to reduce overhead
-
-                    awaitPointerEventScope {
-                        while (true) {
-                            awaitPointerEvent(PointerEventPass.Initial)
-
-                            // Debounce rapid interactions to reduce overhead
-                            val now = System.currentTimeMillis()
-                            if (now - lastInteractionTime >= debounceMs) {
-                                idleDetector.registerInteraction()
-                                lastInteractionTime = now
-                            }
-                        }
-                    }
-                }
-        ) {
-            content()
+        InterceptPlatformTextInput(textInputInterceptor) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .resetIdleOnInteraction()
+            ) {
+                content()
+            }
         }
     }
 }
 
-// Backwards-compatible overload
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
-/** @deprecated Use the new `onIdleWithOrigin` callback instead.
- * This overload is provided for compatibility with previous versions.
+private fun Activity?.isResumed(): Boolean {
+    val lifecycle = (this as? LifecycleOwner)?.lifecycle ?: return true
+    return lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+}
+
+/**
+ * Kept for source compatibility. Use the overload whose `onIdle` receives an [IdleOrigin].
  *
  * @param idleTimeout The duration after which the application is considered idle.
- * @param checkInterval The interval at which to check for user interactions (default is 1 second).
+ * @param checkInterval How often [LocalIdleTimerState] is updated while something reads it
  * @param onIdle Callback invoked when the application goes idle.
  * @param content The content to be displayed within the idle detector context.
  */
 @Deprecated(
-    message = "Use onIdle callback with the `fromBackground` flag",
+    message = "Use the overload whose onIdle receives an IdleOrigin",
     replaceWith = ReplaceWith(
-        "IdleDetectorProvider(idleTimeout, checkInterval, { fromBackground -> onIdle() }, content)"
+        "IdleDetectorProvider(idleTimeout = idleTimeout, checkInterval = checkInterval, " +
+            "onIdle = { _ -> onIdle() }, content = content)"
     )
 )
 @Composable
@@ -210,11 +250,11 @@ fun IdleDetectorProvider(
     checkInterval: Duration = 1.seconds,
     onIdle: () -> Unit,
     content: @Composable () -> Unit,
-) = IdleDetectorProvider(
-    idleTimeout = idleTimeout,
-    checkInterval = checkInterval,
-    onIdleWithOrigin = { _: Boolean -> onIdle() },
-    content = content
+) = IdleDetectorHost(
+    settings = IdleSettings(idleTimeout, checkInterval = checkInterval),
+    onWarning = null,
+    onIdle = { onIdle() },
+    content = content,
 )
 
 /**
@@ -239,7 +279,7 @@ fun IdleDetectorProvider(
  * ```
  *
  * @param idleTimeout Duration of inactivity before considered idle
- * @param checkInterval How often to check for idle state (default: 1 second)
+ * @param checkInterval How often [LocalIdleTimerState] is updated while something reads it
  * @param onIdle Callback with type-safe [IdleOrigin] parameter
  * @param content The app content to wrap
  *
@@ -253,14 +293,11 @@ fun IdleDetectorProvider(
     checkInterval: Duration = 1.seconds,
     onIdle: (IdleOrigin) -> Unit,
     content: @Composable () -> Unit,
-) = IdleDetectorProvider(
-    idleTimeout = idleTimeout,
-    checkInterval = checkInterval,
-    onIdleWithOrigin = { fromBackground: Boolean ->
-        val origin = IdleOrigin.fromBoolean(fromBackground)
-        onIdle(origin)
-    },
-    content = content
+) = IdleDetectorHost(
+    settings = IdleSettings(idleTimeout, checkInterval = checkInterval),
+    onWarning = null,
+    onIdle = onIdle,
+    content = content,
 )
 
 /**
@@ -296,7 +333,7 @@ fun IdleDetectorProvider(
  * val config = IdleDetectorConfig.Builder()
  *     .timeout(5.minutes)
  *     .warningTimeout(1.minutes)  // Show warning 1 minute before idle
- *     .checkInterval(1.second)
+ *     .checkInterval(1.seconds)
  *     .enableLogging()
  *     .build()
  *
@@ -328,20 +365,23 @@ fun IdleDetectorProvider(
     onIdle: (IdleOrigin) -> Unit,
     content: @Composable () -> Unit,
 ) {
-    // Apply logging configuration
-    IdleDetectorLogger.isEnabled = config.enableLogging
+    // Only ever switch logging on, so that this doesn't undo IdleDetectorLogger.isEnabled = true
+    // elsewhere in the app.
+    if (config.enableLogging) {
+        SideEffect { IdleDetectorLogger.isEnabled = true }
+    }
 
-    // Delegate to core implementation
-    IdleDetectorProvider(
-        idleTimeout = config.timeout,
-        warningTimeout = config.warningTimeout,
-        checkInterval = config.checkInterval,
+    IdleDetectorHost(
+        settings = IdleSettings(
+            idleTimeout = config.timeout,
+            warningTimeout = config.warningTimeout,
+            checkInterval = config.checkInterval,
+            detectInBackground = config.enableBackgroundDetection,
+            inputDebounce = if (config.debounceInteractions) config.interactionDebounceWindow else Duration.ZERO,
+        ),
         onWarning = onWarning,
-        onIdleWithOrigin = { fromBackground: Boolean ->
-            val origin = IdleOrigin.fromBoolean(fromBackground)
-            onIdle(origin)
-        },
-        content = content
+        onIdle = onIdle,
+        content = content,
     )
 }
 
@@ -372,7 +412,7 @@ fun IdleDetectorProvider(
  *
  * @param idleTimeout Duration of inactivity before considered idle
  * @param warningTimeout Duration before idle timeout to trigger warning (must be less than idleTimeout)
- * @param checkInterval How often to check for idle state (default: 1 second)
+ * @param checkInterval How often [LocalIdleTimerState] is updated while something reads it
  * @param onWarning Callback invoked when warning period begins, with remaining time until idle
  * @param onIdle Callback with type-safe [IdleOrigin] parameter
  * @param content The app content to wrap
@@ -389,14 +429,9 @@ fun IdleDetectorProvider(
     onWarning: (Duration) -> Unit,
     onIdle: (IdleOrigin) -> Unit,
     content: @Composable () -> Unit,
-) = IdleDetectorProvider(
-    idleTimeout = idleTimeout,
-    warningTimeout = warningTimeout,
-    checkInterval = checkInterval,
+) = IdleDetectorHost(
+    settings = IdleSettings(idleTimeout, warningTimeout, checkInterval),
     onWarning = onWarning,
-    onIdleWithOrigin = { fromBackground: Boolean ->
-        val origin = IdleOrigin.fromBoolean(fromBackground)
-        onIdle(origin)
-    },
-    content = content
+    onIdle = onIdle,
+    content = content,
 )

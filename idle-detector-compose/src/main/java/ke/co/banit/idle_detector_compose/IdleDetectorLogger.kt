@@ -64,6 +64,7 @@ object IdleDetectorLogger {
      * IdleDetectorLogger.isEnabled = true
      * ```
      */
+    @Volatile
     var isEnabled: Boolean = false
 
     /**
@@ -81,6 +82,7 @@ object IdleDetectorLogger {
      * // Now all logs will appear with tag "MyApp:IdleDetection"
      * ```
      */
+    @Volatile
     var tag: String = "IdleDetector"
 
     /**
@@ -143,4 +145,9 @@ object IdleDetectorLogger {
             Log.i(tag, message)
         }
     }
+}
+
+/** Logs a debug message that is built only when logging is enabled. */
+internal inline fun logDebug(message: () -> String) {
+    if (IdleDetectorLogger.isEnabled) IdleDetectorLogger.d(message())
 }

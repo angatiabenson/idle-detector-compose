@@ -45,22 +45,21 @@ import kotlin.time.Duration.Companion.seconds
  * val config = IdleDetectorConfig.Builder()
  *     .timeout(5.minutes)
  *     .warningTimeout(1.minutes)  // Show warning 1 minute before idle
- *     .checkInterval(1.second)
+ *     .checkInterval(1.seconds)
  *     .enableLogging()
  *     .disableBackgroundDetection()
  *     .interactionDebounce(150.milliseconds)
- *     .persistenceDebounce(1.seconds)
  *     .build()
  * ```
  *
  * @property timeout Duration of inactivity before the app is considered idle
  * @property warningTimeout Optional duration before timeout to trigger warning callback (must be less than timeout)
- * @property checkInterval How often to poll for idle state while app is in foreground
- * @property enableBackgroundDetection Whether to detect idle state when app is backgrounded
- * @property enableLogging Whether to enable debug logging for idle detection
+ * @property checkInterval How often [LocalIdleTimerState] is updated while something reads it
+ * @property enableBackgroundDetection Whether time spent in the background counts towards the timeout
+ * @property enableLogging Whether to switch on [IdleDetectorLogger]. False leaves it as it is
  * @property debounceInteractions Whether to debounce rapid user interactions
  * @property interactionDebounceWindow Time window for interaction debouncing
- * @property persistenceDebounceWindow Time window for persistence write debouncing
+ * @property persistenceDebounceWindow Has no effect since 0.3.0, which no longer writes to disk
  *
  * @see IdleDetectorConfig.Builder
  * @see IdleDetectorProvider
@@ -195,18 +194,13 @@ data class IdleDetectorConfig(
         }
 
         /**
-         * Sets the polling interval for checking idle state.
+         * Sets how often [LocalIdleTimerState] is updated while something reads it.
          *
-         * This determines how often the library checks if the timeout has been exceeded
-         * while the app is in the foreground. Smaller values provide more responsive
-         * detection but use more CPU/battery.
+         * Use one second for a countdown in seconds and a smaller value for a smooth progress bar.
+         * It doesn't affect `onIdle` and `onWarning`, which run on time whatever the interval, and
+         * costs nothing while no countdown is shown.
          *
          * **Default:** 1 second
-         *
-         * ## Recommendations
-         * - For timeouts < 1 minute: Use 500ms - 1s
-         * - For timeouts 1-5 minutes: Use 1-2s
-         * - For timeouts > 5 minutes: Use 2-5s
          *
          * @param duration The check interval (must be positive and less than timeout)
          * @return This builder instance for chaining
@@ -218,8 +212,8 @@ data class IdleDetectorConfig(
         /**
          * Enables background idle detection.
          *
-         * When enabled, the library schedules a WorkManager job when the app is backgrounded
-         * to detect if the idle timeout is exceeded while the app is paused.
+         * When enabled, time spent in the background counts towards the timeout. If the timeout
+         * passes there, `onIdle` runs with [IdleOrigin.Background] when the user returns.
          *
          * **Default:** Enabled
          *
@@ -233,9 +227,9 @@ data class IdleDetectorConfig(
         /**
          * Disables background idle detection.
          *
-         * When disabled, idle detection only occurs while the app is in the foreground.
-         * Use this if you don't need to track idle time while the app is backgrounded,
-         * which can save battery and WorkManager scheduling overhead.
+         * When disabled, the countdown stops while the app is in the background and carries on
+         * from the same point when the user returns. `onIdle` then only ever reports
+         * [IdleOrigin.Foreground].
          *
          * **Default:** Enabled (use this to disable)
          *
@@ -253,7 +247,9 @@ data class IdleDetectorConfig(
          * - Lifecycle events (create, resume, pause, destroy)
          * - User interactions
          * - Idle state changes
-         * - Background worker scheduling
+         *
+         * This switches on [IdleDetectorLogger] for the whole app. Leaving it out doesn't switch
+         * logging off.
          *
          * **Default:** Disabled
          *
@@ -327,22 +323,12 @@ data class IdleDetectorConfig(
         }
 
         /**
-         * Sets the persistence debouncing window.
+         * Does nothing. The library kept the last interaction on disk until 0.3.0 and no longer does.
          *
-         * Writes to SharedPreferences within this time window are debounced to reduce
-         * disk I/O. The latest timestamp is always persisted when the window expires
-         * or when the app is paused.
-         *
-         * **Default:** 500 milliseconds
-         *
-         * ## Recommendations
-         * - For normal use: 500ms - 1s
-         * - For critical persistence: 100-200ms
-         * - For relaxed persistence: 1-2s
-         *
-         * @param duration The debounce window (must be non-negative)
+         * @param duration Ignored, but still has to be non-negative
          * @return This builder instance for chaining
          */
+        @Deprecated("Has no effect since 0.3.0, which no longer writes to disk. Remove this call.")
         fun persistenceDebounce(duration: Duration) = apply {
             persistenceDebounceWindow = duration
         }

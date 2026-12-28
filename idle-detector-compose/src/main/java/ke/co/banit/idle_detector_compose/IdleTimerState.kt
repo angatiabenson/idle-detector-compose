@@ -35,7 +35,7 @@ import kotlin.time.Duration.Companion.ZERO
  * Text("Session expires in: ${timerState.remainingTime.inWholeSeconds}s")
  *
  * // Show progress bar
- * LinearProgressIndicator(progress = timerState.progress)
+ * LinearProgressIndicator(progress = { timerState.progress })
  *
  * // Check warning state
  * if (timerState.isInWarningPeriod) {
@@ -70,14 +70,15 @@ data class IdleTimerState(
      * ## Example
      * ```kotlin
      * LinearProgressIndicator(
-     *     progress = timerState.progress,
+     *     progress = { timerState.progress },
      *     color = if (timerState.isInWarningPeriod) Color.Red else Color.Green
      * )
      * ```
      */
     val progress: Float
         get() {
-            if (totalTimeout.inWholeMilliseconds <= 0) return 0f
+            // An infinite timeout never gets closer, and subtracting infinities throws.
+            if (totalTimeout.inWholeMilliseconds <= 0 || totalTimeout.isInfinite()) return 0f
             val elapsed = totalTimeout - remainingTime
             return (elapsed.inWholeMilliseconds.toFloat() / totalTimeout.inWholeMilliseconds)
                 .coerceIn(0f, 1f)
@@ -86,7 +87,7 @@ data class IdleTimerState(
     /**
      * Remaining time formatted as "MM:SS" string.
      *
-     * Useful for displaying countdown timers in UI.
+     * Useful for displaying countdown timers in UI. Reads "--:--" when the timeout is infinite.
      *
      * ## Example
      * ```kotlin
@@ -96,6 +97,7 @@ data class IdleTimerState(
      */
     val formattedRemainingTime: String
         get() {
+            if (remainingTime.isInfinite()) return NO_TIME_LIMIT
             val totalSeconds = remainingTime.inWholeSeconds.coerceAtLeast(0)
             val minutes = totalSeconds / 60
             val seconds = totalSeconds % 60
@@ -105,7 +107,8 @@ data class IdleTimerState(
     /**
      * Remaining time formatted as "HH:MM:SS" string for longer durations.
      *
-     * Includes hours when the remaining time is 1 hour or more.
+     * Includes hours when the remaining time is 1 hour or more. Reads "--:--" when the timeout is
+     * infinite.
      *
      * ## Example
      * ```kotlin
@@ -115,6 +118,7 @@ data class IdleTimerState(
      */
     val formattedRemainingTimeLong: String
         get() {
+            if (remainingTime.isInfinite()) return NO_TIME_LIMIT
             val totalSeconds = remainingTime.inWholeSeconds.coerceAtLeast(0)
             val hours = totalSeconds / 3600
             val minutes = (totalSeconds % 3600) / 60
@@ -136,7 +140,7 @@ data class IdleTimerState(
      * ```
      */
     val elapsedTime: Duration
-        get() = (totalTimeout - remainingTime).coerceAtLeast(ZERO)
+        get() = if (totalTimeout.isInfinite()) ZERO else (totalTimeout - remainingTime).coerceAtLeast(ZERO)
 
     /**
      * Time remaining until the warning period starts.
@@ -168,7 +172,7 @@ data class IdleTimerState(
      * ```kotlin
      * timerState.warningProgress?.let { progress ->
      *     CircularProgressIndicator(
-     *         progress = progress,
+     *         progress = { progress },
      *         color = Color.Red
      *     )
      * }
@@ -185,6 +189,8 @@ data class IdleTimerState(
         }
 
     companion object {
+        private const val NO_TIME_LIMIT = "--:--"
+
         /**
          * Creates an initial timer state with full remaining time.
          *
@@ -270,4 +276,9 @@ fun IdleTimerState.isCloseTo(threshold: Duration): Boolean {
  * @return Percentage of time remaining (0-100)
  */
 val IdleTimerState.remainingPercentage: Int
-    get() = ((1f - progress) * 100).toInt().coerceIn(0, 100)
+    get() {
+        val total = totalTimeout.inWholeMilliseconds
+        if (total <= 0 || totalTimeout.isInfinite()) return 100
+        // Whole numbers only: with floats, 29 seconds out of 100 came out as 28 percent.
+        return (remainingTime.inWholeMilliseconds.coerceIn(0L, total) * 100 / total).toInt()
+    }

@@ -2,6 +2,7 @@ package ke.co.banit.idle_detector_compose
 
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
@@ -577,6 +578,27 @@ class IdleTimerStateTest {
         )
 
         assertEquals(0.001f, state.progress, 0.0001f)
+    }
+
+    @Test
+    fun `an infinite timeout can be read without a crash`() {
+        // LocalIdleTimerState holds this outside a provider, for example in a preview.
+        val state = IdleTimerState.initial(Duration.INFINITE)
+
+        assertEquals(0f, state.progress, 0f)
+        assertEquals(100, state.remainingPercentage)
+        assertEquals(ZERO, state.elapsedTime)
+        assertEquals("--:--", state.formattedRemainingTime)
+        assertEquals("--:--", state.formattedRemainingTimeLong)
+    }
+
+    @Test
+    fun `remainingPercentage is exact for every whole percent`() {
+        for (percent in 0..100) {
+            val state = IdleTimerState(remainingTime = percent.seconds, totalTimeout = 100.seconds)
+
+            assertEquals(percent, state.remainingPercentage)
+        }
     }
 
     // endregion

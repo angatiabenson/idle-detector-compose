@@ -26,7 +26,7 @@ package ke.co.banit.idle_detector_compose
  * ```kotlin
  * IdleDetectorProvider(
  *     idleTimeout = 5.minutes,
- *     onIdleWithOrigin = { origin ->
+ *     onIdle = { origin ->
  *         when (origin) {
  *             IdleOrigin.Foreground -> {
  *                 // User became idle while app was active

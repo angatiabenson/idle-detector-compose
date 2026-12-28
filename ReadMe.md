@@ -2,7 +2,7 @@
 
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.angatiabenson/idle-detector-compose)](https://search.maven.org/artifact/io.github.angatiabenson/idle-detector-compose)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-[![Android API](https://img.shields.io/badge/API-21%2B-brightgreen.svg)](https://android-arsenal.com/api?level=21)
+[![Android API](https://img.shields.io/badge/API-24%2B-brightgreen.svg)](https://android-arsenal.com/api?level=24)
 [![Test](https://github.com/angatiabenson/idle-detector-compose/actions/workflows/test.yml/badge.svg)](https://github.com/angatiabenson/idle-detector-compose/actions/workflows/test.yml)
 
 A Jetpack Compose library that detects user inactivity across your entire app with zero boilerplate.
@@ -13,30 +13,27 @@ Perfect for implementing session timeouts, security screens, or automatic logout
 ### Core Features
 
 - **Global Activity Monitoring** - Works across all screens
-- **Lifecycle Aware** - Automatically pauses/resumes with activity
-- **Customizable Timeouts** - Set duration in minutes, seconds, or milliseconds
-- **Compose Native** - Built with 100% Jetpack Compose
-- **Touch & Keyboard Detection** - Captures all user interactions
-- **State Management** - Observable idle state via CompositionLocal
-- **Background Detection** - Detects idle timeout while app is paused
+- **Touch, Mouse and Keyboard Detection** - Hardware keys and on-screen typing both count
+- **Warning Period** - Get a callback and a live countdown before the session ends
+- **Background Detection** - Reports a timeout that passed while the app was away
+- **Survives Rotation and Process Death** - The countdown carries on where it was
+- **Not Fooled by Clock Changes** - Changing the device's date or time has no effect
+- **Lightweight** - No background work, disk writes or polling
+- **State Management** - Observable idle state and countdown via CompositionLocal
 
-### New in 0.2.0
+### New in 0.3.0
 
-- **Warning Timeout / Grace Period** - Get notified before idle timeout triggers
-- **Countdown Timer State** - Real-time remaining time, progress, and formatted display
-- **`LocalIdleTimerState`** - Observable timer state for custom countdown UIs
-- **Warning Callback** - `onWarning` callback fires when entering grace period
-- **`IdleTimerState` Data Class** - Rich timer state with progress, formatted time, warning detection
+Detection was rebuilt to fix cases where a session ended late, early or never. Highlights:
 
-### Previous in 0.1.0
+- **Reliable `IdleOrigin.Background`** - No longer depends on WorkManager, which Android delays while
+  the phone is asleep
+- **On-screen typing counts** - Filling in a long form no longer ends the session
+- **`Modifier.resetIdleOnInteraction()`** - Counts touches in dialogs, menus and bottom sheets
+- **On-time callbacks** - Idle and warning run at the deadline, whatever the check interval
+- **Smaller footprint** - WorkManager, AppCompat and Material Components are no longer pulled in
 
-- **60-80% Performance Improvement** - Optimized persistence, polling, and event handling
-- **Type-Safe API** - Use `IdleOrigin` enum instead of boolean flags
-- **Configuration Builder** - Structured configuration with validation
-- **Configurable Logging** - Enable/disable debug logs on demand
-- **Pre-Built UI Components** - Ready-to-use dialogs, banners, and indicators
-- **Adaptive Polling** - Intelligent polling that reduces battery usage
-- **Debounced Operations** - 80-95% fewer disk writes during active use
+See the [changelog](CHANGELOG.md) for the full list and the
+[migration guide](MIGRATION_GUIDE.md#version-020--030) for what to check when you upgrade.
 
 ## Installation
 
@@ -44,11 +41,12 @@ Add to your `build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation("io.github.angatiabenson:idle-detector-compose:0.2.0")
+    implementation("io.github.angatiabenson:idle-detector-compose:0.3.0")
 }
 ```
 
-> **Upgrading from 0.1.0 or earlier?** See the [Migration Guide](MIGRATION_GUIDE.md) for a smooth transition (100% backward compatible!)
+> **Upgrading?** Your code keeps compiling, but a few behaviours changed. See the
+> [Migration Guide](MIGRATION_GUIDE.md#version-020--030).
 
 ## Basic Usage 
 
@@ -147,7 +145,7 @@ class MainActivity : ComponentActivity() {
 fun HomeScreen() {
     val isIdle by LocalIdleDetectorState.current
     if (isIdle) {
-        IdleWarningDialog()
+        Text("Are you still there?")
     }
     // Your screen content
 }
@@ -209,7 +207,38 @@ fun MyApp() {
 }
 ```
 
+The dialog, the banner and the inline warning show while the user is idle. Pass `visible` to show
+them during the warning period instead:
+
+```kotlin
+val timer by LocalIdleTimerState.current
+IdleWarningDialog(
+    onExtendSession = { },
+    onLogout = { logout() },
+    message = "Your session ends in ${timer.formattedRemainingTime}.",
+    visible = timer.isInWarningPeriod
+)
+```
+
+### 2d. Dialogs, Menus and Bottom Sheets
+
+These are separate windows, so touches in them don't reach the provider. Add
+`resetIdleOnInteraction()` to their content if using them should keep the session alive. On-screen
+typing in them counts without it.
+
+```kotlin
+ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    modifier = Modifier.resetIdleOnInteraction()
+) {
+    PaymentForm()
+}
+```
+
 ### 3. Reset Idle Timer Manually
+
+Use this for activity that the library can't see, such as a playing video, typing in a classic
+`EditText`, or clicks made through TalkBack. It can be called from any thread.
 
 ```kotlin
 @Composable
@@ -261,7 +290,7 @@ IdleDetectorLogger.tag = "MyApp:Idle" // Optional custom tag
 ```kotlin
 IdleDetectorProvider(
     idleTimeout: Duration,
-    checkInterval: Duration = 1.second,
+    checkInterval: Duration = 1.seconds,
     onIdle: (IdleOrigin) -> Unit,
     content: @Composable () -> Unit
 )
@@ -282,7 +311,7 @@ IdleDetectorProvider(
 ```kotlin
 IdleDetectorProvider(
     idleTimeout: Duration,
-    checkInterval: Duration = 1.second,
+    checkInterval: Duration = 1.seconds,
     onIdleWithOrigin: (Boolean) -> Unit,
     content: @Composable () -> Unit
 )
@@ -294,11 +323,10 @@ IdleDetectorProvider(
 IdleDetectorConfig.Builder()
     .timeout(Duration)              // Required
     .warningTimeout(Duration)       // Optional: fires callback before idle
-    .checkInterval(Duration)        // Optional, default: 1.second
-    .enableLogging()                // Optional, default: disabled
-    .disableBackgroundDetection()   // Optional, default: enabled
+    .checkInterval(Duration)        // Optional, how often the countdown updates, default: 1.seconds
+    .enableLogging()                // Optional, default: leave logging as it is
+    .disableBackgroundDetection()   // Optional, stops the countdown while the app is away
     .interactionDebounce(Duration)  // Optional, default: 100ms
-    .persistenceDebounce(Duration)  // Optional, default: 500ms
     .build()
 ```
 
@@ -353,7 +381,7 @@ sealed interface IdleOrigin {
 ```kotlin
 val config = IdleDetectorConfig.Builder()
     .timeout(2.minutes)
-    .checkInterval(1.second)
+    .checkInterval(1.seconds)
     .enableLogging()
     .build()
 
@@ -432,25 +460,14 @@ IdleDetectorProvider(
 }
 ```
 
-## Performance Optimization 
+## Performance
 
-### Automatic Optimizations (No Code Changes Required)
+- **No polling:** the library sleeps until the next deadline. It ticks at `checkInterval` only once
+  something reads `LocalIdleTimerState`, and only while the app is in the foreground.
+- **Cheap touches:** an interaction updates a timestamp in memory. Nothing is written to disk.
+- **No background work:** the time spent away is worked out when the user returns.
 
-1. **Debounced Persistence**: 80-95% reduction in disk writes
-2. **Adaptive Polling**: 40-60% fewer CPU wake-ups
-3. **Event Debouncing**: 70-90% reduction in handler overhead
-4. **In-Memory Caching**: Eliminates redundant SharedPreferences reads
-
-### Manual Optimizations
-
-```kotlin
-val config = IdleDetectorConfig.Builder()
-    .timeout(10.minutes)
-    .checkInterval(5.seconds) // Increase for longer timeouts
-    .interactionDebounce(200.milliseconds) // Adjust debounce
-    .persistenceDebounce(1.second) // Adjust persistence
-    .build()
-```
+Read `LocalIdleTimerState` in a small composable, so that only the countdown recomposes when it ticks.
 
 ## Troubleshooting 
 
@@ -458,7 +475,7 @@ val config = IdleDetectorConfig.Builder()
 
 1. **Timeout not triggering**
 
-   - Ensure `checkInterval` is shorter than `timeout`
+   - Check that nothing calls `LocalIdleReset` repeatedly
    - Enable logging: `IdleDetectorLogger.isEnabled = true`
    - Check LogCat for idle detection logs
 2. **State not updating**
@@ -478,99 +495,20 @@ val config = IdleDetectorConfig.Builder()
    - Access `LocalIdleReset` inside `IdleDetectorProvider` content
    - Error message provides clear guidance on correct usage
 
-### Performance Tips
-
-- Use longer `checkInterval` for longer `timeout` values
-- Disable background detection if not needed
-- Adjust debounce windows based on your use case
-
 ## Compatibility
 
 | Version | Kotlin | Min SDK | Compose BOM | Status      |
 | ------- | ------ | ------- | ----------- | ----------- |
-| 0.2.0   | 1.9.0+ | 21      | 2025.11.01  | Latest      |
-| 0.1.0   | 1.9.0+ | 21      | 2025.11.01  | Maintenance |
+| 0.3.0   | 2.2+   | 24      | 2026.12.00  | Latest      |
+| 0.2.0   | 1.9.0+ | 21      | 2025.11.01  | Maintenance |
+| 0.1.0   | 1.9.0+ | 21      | 2025.11.01  | Legacy      |
 | 0.0.5   | 1.9.0+ | 21      | 2025.11.01  | Legacy      |
 
-## What's New in 0.2.0
+0.3.0 uses Compose 1.13, which needs `compileSdk` 37.1.
 
-### Warning Timeout / Grace Period
+## Changelog
 
-Show warnings before the idle timeout triggers:
-
-```kotlin
-IdleDetectorProvider(
-    idleTimeout = 5.minutes,
-    warningTimeout = 1.minutes,  // Fires 1 minute before idle
-    onWarning = { remaining -> showWarning(remaining) },
-    onIdle = { origin -> logout() }
-) { ... }
-```
-
-### Countdown Timer State
-
-Real-time countdown information via `LocalIdleTimerState`:
-
-```kotlin
-val timerState by LocalIdleTimerState.current
-
-Text("Expires in: ${timerState.formattedRemainingTime}")  // "04:30"
-LinearProgressIndicator(progress = timerState.progress)   // 0.0 to 1.0
-
-if (timerState.isInWarningPeriod) {
-    ShowUrgentWarning()
-}
-```
-
-### IdleTimerState Data Class
-
-Rich timer information:
-- `remainingTime` / `elapsedTime` - Duration values
-- `progress` - Float from 0.0 to 1.0
-- `formattedRemainingTime` - "MM:SS" format
-- `formattedRemainingTimeLong` - "HH:MM:SS" format
-- `isInWarningPeriod` - Boolean for warning state
-- `warningProgress` - Progress within warning period
-- `remainingPercentage` - Integer 0-100
-
-### CI/CD Pipeline
-
-- Automated testing on PRs
-- Automated publishing to Maven Central
-
-## What's New in 0.1.0
-
-### Performance Improvements
-
-- 80-95% reduction in disk writes (debounced persistence)
-- 40-60% reduction in CPU wake-ups (adaptive polling)
-- 70-90% reduction in event handler overhead (debouncing)
-- 20-30% improvement in battery life
-
-### New Features
-
-- Type-safe `IdleOrigin` API
-- Configuration builder pattern
-- Configurable logging system
-- Pre-built UI components (5 components)
-- Enhanced composition locals
-- Comprehensive ProGuard rules
-
-### Developer Experience
-
-- Improved error messages
-- Better IDE autocomplete
-- Comprehensive KDoc
-- Migration guide
-- Example scenarios
-
-### Backward Compatibility
-
-- 100% backward compatible
-- All existing APIs continue to work
-- Deprecated APIs have clear migration paths
-
-[View Full Changelog](MIGRATION_GUIDE.md)
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## License 📄
 
@@ -594,7 +532,8 @@ limitations under the License.
 
 ## Resources 
 
-- [Migration Guide](MIGRATION_GUIDE.md) - Upgrade from 0.0.5 to 0.1.0
+- [Migration Guide](MIGRATION_GUIDE.md)
+- [Changelog](CHANGELOG.md)
 - [GitHub Repository](https://github.com/angatiabenson/idle-detector-compose)
 - [Report Issues](https://github.com/angatiabenson/idle-detector-compose/issues)
 

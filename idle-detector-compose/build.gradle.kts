@@ -1,50 +1,52 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
-    // id("module.publication")
-    id("com.vanniktech.maven.publish") version "0.35.0"
+    alias(libs.plugins.maven.publish)
 }
 
 android {
     namespace = "ke.co.banit.idle_detector_compose"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
-        minSdk = 21
+        minSdk = 24
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
     }
 
-    buildTypes {
-        release {
-            isMinifyEnabled = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
-        }
-    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
-    }
-    kotlin {
-        compilerOptions {
-            jvmTarget = JvmTarget.JVM_11
-        }
     }
 
     buildFeatures {
         compose = true
     }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+}
+
+kotlin {
+    // Built with the newest compiler, but at the Kotlin level that 0.2.0 already needed, so apps
+    // don't have to move to the newest Kotlin to use the library.
+    coreLibrariesVersion = "2.3.0"
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_11
+        languageVersion = KotlinVersion.KOTLIN_2_3
+        apiVersion = KotlinVersion.KOTLIN_2_3
+    }
 }
 
 mavenPublishing {
-    coordinates("io.github.angatiabenson", "idle-detector-compose", "0.2.0")
+    coordinates("io.github.angatiabenson", "idle-detector-compose", "0.3.0")
 
     pom {
         name.set("Idle Detector Compose")
@@ -75,39 +77,24 @@ mavenPublishing {
 }
 
 dependencies {
+    // Compose types such as State, Modifier and Color are part of the public API.
+    api(platform(libs.androidx.compose.bom))
+    api(libs.androidx.compose.runtime)
+    api(libs.androidx.compose.ui)
 
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.appcompat)
-    implementation(libs.material)
-    testImplementation(libs.junit)
-    androidTestImplementation(libs.androidx.junit)
-    androidTestImplementation(libs.androidx.espresso.core)
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.lifecycle.runtime.compose)
 
-    // Testing dependencies
-    testImplementation(libs.mockito.core)
-    testImplementation(libs.mockito.kotlin)
-    testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.androidx.work.testing)
-    testImplementation(libs.robolectric)
-    testImplementation(libs.androidx.core)
-    testImplementation(libs.androidx.lifecycle.runtime.testing)
-    testImplementation(platform(libs.androidx.compose.bom))
-    testImplementation(libs.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 
-    // Compose BOM manages versions of Compose libraries:
-    implementation(platform(libs.androidx.compose.bom))
-
-    // Core Compose libraries:
-    implementation(libs.androidx.runtime)
-    implementation(libs.ui)
-    implementation(libs.androidx.foundation)
-    implementation(libs.androidx.ui.graphics)
-    implementation(libs.androidx.ui.tooling.preview)
-    implementation(libs.androidx.material3)
-
-    implementation(libs.androidx.work.runtime.ktx) // For background tasks
-    implementation(libs.androidx.lifecycle.runtime.ktx) // For lifecycle awareness
-    implementation(libs.androidx.lifecycle.runtime.compose) // For LocalLifecycleOwner
     testImplementation(kotlin("test"))
+    testImplementation(libs.androidx.activity.compose)
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
 
+    androidTestImplementation(libs.androidx.test.espresso.core)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }
